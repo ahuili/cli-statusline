@@ -386,7 +386,7 @@ def render(payload: dict[str, Any]) -> str:
                 last_tps = round(derived, 1)
 
     if last_tps is not None:
-        spd_seg = f"{c(str(int(round(float(last_tps)))), BOLD, BLUE)} {c('tok/s', DIM)}"
+        spd_seg = f"{c(str(int(round(float(last_tps)))), BOLD, CYAN)} {c('tok/s', DIM)}"
         if avg_tps is not None and not compact:
             spd_seg += f" {c(f'avg {avg_tps}', DIM)}"
         row2_parts.append(spd_seg)

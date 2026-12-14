@@ -335,17 +335,14 @@ def render(payload: dict[str, Any]) -> str:
     subagents = payload.get("subagents") or []
     running_subs = sum(1 for s in subagents if isinstance(s, dict) and s.get("status") == "running")
     task_count = int(payload.get("task_count") or 0)
-    artifact_count = int(payload.get("artifact_count") or 0)
     pending_in = int(payload.get("pending_input_count") or 0)
     extras: list[str] = []
     if running_subs > 0:
-        extras.append(c(f"◈{running_subs}", CYAN))
+        extras.append(c(f"{running_subs} sub", CYAN))
     if task_count > 0:
-        extras.append(c(f"⚙{task_count}", YELLOW))
-    if artifact_count > 0 and not compact:
-        extras.append(c(f"❖{artifact_count}", BLUE))
+        extras.append(c(f"{task_count} task", YELLOW))
     if pending_in > 0:
-        extras.append(c(f"⇣q{pending_in}", MAGENTA))
+        extras.append(c(f"{pending_in} queued", MAGENTA))
     if extras:
         row1_parts.append(" ".join(extras))
 
@@ -354,11 +351,11 @@ def render(payload: dict[str, Any]) -> str:
     # ========================== ROW 2 (Speed & TTFT first, no abbreviations) ==========================
     row2_parts: list[str] = []
 
-    # 1. Speed (tok/s + avg on desktop)
+    # 1. Speed (tok/s + avg on desktop) — sky-blue/cyan for crisp contrast against purple model name
     last_tps = state.get("last_tps")
     avg_tps = get_avg_tps(state)
     if last_tps is not None:
-        spd_seg = f"{c(str(int(round(float(last_tps)))), BOLD, BLUE)} {c('tok/s', DIM)}"
+        spd_seg = f"{c(str(int(round(float(last_tps)))), BOLD, CYAN)} {c('tok/s', DIM)}"
         if avg_tps is not None and not compact:
             spd_seg += f" {c(f'avg {avg_tps}', DIM)}"
         row2_parts.append(spd_seg)

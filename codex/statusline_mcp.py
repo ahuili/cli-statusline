@@ -362,7 +362,7 @@ def render(state_snapshot: dict[str, Any]) -> dict[str, Any]:
     avg_tps = get_avg_tps(tstate)
     if last_tps is not None:
         spd_children: list[Any] = [
-            txt(str(int(round(float(last_tps)))), color="blue", weight="bold"),
+            txt(str(int(round(float(last_tps)))), color="cyan", weight="bold"),
             txt(" tok/s", color="status-metadata"),
         ]
         if avg_tps is not None:
