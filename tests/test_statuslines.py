@@ -149,7 +149,7 @@ def test_agy_statusline() -> None:
         assert "↑" not in r2_med and "↓" not in r2_med
         assert "TTFT" in r2_med and "TTFT –" not in r2_med
 
-        # Mobile Portrait (48 cols): must fit <= 48 cols per line, speed/latency/cost/cache visible, no in/out!
+        # Mobile Portrait (48 cols): full labels (no abbreviations), no in/out, fits <= 48 cols!
         payload["terminal_width"] = 48
         p3 = subprocess.run([sys.executable, str(AGY_SCRIPT)], input=json.dumps(payload), capture_output=True, text=True, timeout=5)
         assert p3.returncode == 0
@@ -158,8 +158,10 @@ def test_agy_statusline() -> None:
         for l in lines3:
             w = display_width(l)
             assert w <= 48, f"Overflowed 48 cols (got {w}): {ANSI_RE.sub('', l)}"
+        r1_mob = ANSI_RE.sub("", lines3[0])
         r2_mob = ANSI_RE.sub("", lines3[1])
-        assert "t/s" in r2_mob and "$0.42" in r2_mob and "c94%" in r2_mob and "↑" not in r2_mob
+        assert "Gemini 4 Neon high" in r1_mob and "ctx" in r1_mob
+        assert "tok/s" in r2_mob and "TTFT" in r2_mob and "$0.42" in r2_mob and "cache 94%" in r2_mob and "↑" not in r2_mob
     finally:
         os.unlink(transcript_path)
 

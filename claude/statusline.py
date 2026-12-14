@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Claude Code native `statusLine` command (2-row, theme-adaptive, mobile-responsive).
 
-Reads Claude Code's JSON session payload from stdin, optionally forwards it in the
-background to Orca's `claude-statusline.sh` hook when running inside Orca (so Orca
-rate-limit telemetry keeps working), incrementally scans the session JSONL transcript
-for cumulative cache & speed metrics, and prints a crisp 2-row ANSI status line.
+Clean, un-abbreviated 2-row status line matching `agy` and `codex`:
+  Desktop:
+    ✦ Opus 5.5 high   project ⎇main ●12   ctx ▰▰▱▱▱▱▱▱▱▱ 16% 165k/1M   5h 82% (2h) 7d 68%
+    124 tok/s avg 123   TTFT 1.1s   $1.28   cache 98%   ↑ 1.62M in  ↓ 14k out
 
-Row 2 priority order (left -> right, drops lowest priority on narrow/mobile screens):
-  Speed (tok/s) -> TTFT -> Cost ($) -> Cache (%) -> Tokens (in / out)
+  Mobile / narrow (< 96 cols): drops `in / out` while keeping full readable labels.
+  Automatically chains Orca's `claude-statusline.sh` when running inside Orca.
 """
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ if str(ROOT) not in sys.path:
 from core.common import (  # noqa: E402
     basename_clean,
     build_progress_bar,
-    compact_model_name,
     detect_terminal_width,
     estimate_cost_usd,
     fmt_cost,
@@ -96,7 +95,6 @@ def _forward_to_orca_hook(raw_bytes: bytes) -> None:
 
 
 def _lookup_configured_effort(model_id: str | None) -> str | None:
-    """Read default effortLevel from ~/.claude/settings.json if present."""
     cfg_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     settings_path = cfg_dir / "settings.json"
     try:
@@ -107,7 +105,6 @@ def _lookup_configured_effort(model_id: str | None) -> str | None:
         return None
     ms = data.get("modelSettings") or {}
     if model_id and isinstance(ms, dict):
-        # Match exact or prefix (e.g. claude-opus-5-5 -> claude-opus-5-5-2026...)
         for k, v in ms.items():
             if isinstance(v, dict) and (k == model_id or model_id.startswith(k)):
                 eff = v.get("effortLevel") or v.get("effort")
@@ -163,7 +160,7 @@ def sync_claude_transcript(transcript_path: str | None, state: dict[str, Any]) -
     state["transcript_offset"] = offset + len(consumed)
 
     for raw_line in consumed.splitlines():
-        if not raw_line or b'"usage"' not in raw_line and b'"timestamp"' not in raw_line:
+        if not raw_line or (b'"usage"' not in raw_line and b'"timestamp"' not in raw_line):
             continue
         try:
             ev = json.loads(raw_line)
@@ -207,7 +204,7 @@ def sync_claude_transcript(transcript_path: str | None, state: dict[str, Any]) -
     state["prev_event_ts"] = prev_ts
 
 
-def format_rate_limits(rate_limits: dict[str, Any] | None, now: float, *, ultra: bool, narrow: bool) -> str:
+def format_rate_limits(rate_limits: dict[str, Any] | None, now: float, *, compact: bool) -> str:
     if not isinstance(rate_limits, dict) or not rate_limits:
         return ""
     parts: list[str] = []
@@ -223,9 +220,9 @@ def format_rate_limits(rate_limits: dict[str, Any] | None, now: float, *, ultra:
         except (TypeError, ValueError):
             continue
         col = RED if rem < 20 else (YELLOW if rem < 50 else GREEN)
-        seg = f"{c(label, DIM)}{c(f'{int(round(rem))}%', BOLD, col)}" if ultra else f"{c(label, DIM)} {c(f'{int(round(rem))}%', BOLD, col)}"
+        seg = f"{c(label, DIM)} {c(f'{int(round(rem))}%', BOLD, col)}"
         resets_at = win.get("resets_at")
-        if resets_at is not None and key == "five_hour" and not narrow:
+        if resets_at is not None and key == "five_hour" and not compact:
             try:
                 cd = fmt_reset_countdown(float(resets_at) - now)
                 if cd:
@@ -233,18 +230,17 @@ def format_rate_limits(rate_limits: dict[str, Any] | None, now: float, *, ultra:
             except (TypeError, ValueError):
                 pass
         parts.append(seg)
-        if ultra:
-            break  # Only 5h on ultra-narrow mobile
-    return c(" · ", DIM).join(parts)
+        if compact:
+            break
+    return "  ".join(parts)
 
 
 def render(payload: dict[str, Any]) -> str:
     now = time.time()
     width = detect_terminal_width(payload.get("terminal_width"), default=110)
-    ultra = width < 60
-    narrow = width < 82
-    medium = 82 <= width < 106
-    hide_io = narrow or medium or os.environ.get("CLI_STATUSLINE_HIDE_IO") == "1"
+    compact = width < 72
+    narrow = width < 96
+    hide_io = narrow or os.environ.get("CLI_STATUSLINE_HIDE_IO") == "1"
 
     session_id = payload.get("session_id") or "default"
     safe_id = re.sub(r"[^A-Za-z0-9._-]", "_", str(session_id))[:48]
@@ -278,13 +274,11 @@ def render(payload: dict[str, Any]) -> str:
     total_in = max(payload_total_in, sum_uncached + sum_cr + sum_cw)
     total_out = max(payload_total_out, sum_out_tr)
 
-    # Track live delta speed & TTFT across statusline updates
     cost_obj = payload.get("cost") or {}
     prev_out = int(state.get("last_out", total_out))
     prev_api_ms = float(state.get("last_api_ms") or 0.0)
     cur_api_ms = float(cost_obj.get("total_api_duration_ms") or 0.0)
 
-    # Use native total_api_duration_ms delta when available -> very accurate tok/s!
     if cur_api_ms > prev_api_ms and total_out > prev_out:
         d_out = total_out - prev_out
         d_sec = (cur_api_ms - prev_api_ms) / 1000.0
@@ -296,7 +290,6 @@ def render(payload: dict[str, Any]) -> str:
                 state["avg_decode_sec"] = float(state.get("avg_decode_sec", 0.0)) + d_sec
     state["last_api_ms"] = cur_api_ms
 
-    # Fallback / TTFT tracker using wall clock changes
     update_speed_tracker(state, now=now, is_active=(total_out > prev_out), total_output_tokens=total_out)
     save_json_state(state_key, state)
 
@@ -305,31 +298,29 @@ def render(payload: dict[str, Any]) -> str:
     raw_model = model_obj.get("display_name") or raw_model_id or "Claude"
     raw_effort = model_obj.get("effort") or _lookup_configured_effort(raw_model_id)
     model_label, effort = pretty_model_name(raw_model, raw_effort)
-    shown_model = compact_model_name(model_label) if ultra else model_label
 
     ws = payload.get("workspace") or {}
     cwd = ws.get("current_dir") or payload.get("cwd") or ""
     folder = basename_clean(cwd)
     git_info = get_git_status(cwd, ttl_sec=3.0, use_disk_cache=True)
 
-    sep = c(" · ", DIM) if narrow else c(" │ ", DIM)
+    sep = "  " if compact else "   "
 
     # ========================== ROW 1 ==========================
     row1_parts: list[str] = []
 
-    model_seg = f"{c('✦', BOLD, MAGENTA)} {c(shown_model, BOLD, MAGENTA)}"
-    if effort and not ultra:
+    model_seg = f"{c('✦', BOLD, MAGENTA)} {c(model_label, BOLD, MAGENTA)}"
+    if effort:
         model_seg += f" {c(effort, DIM)}"
     vim_mode = (payload.get("vim") or {}).get("mode")
-    if vim_mode and not ultra:
+    if vim_mode and not compact:
         model_seg += f" {c(str(vim_mode), BOLD, CYAN)}"
     agent_name = (payload.get("agent") or {}).get("name")
-    if agent_name and not narrow:
+    if agent_name and not compact:
         model_seg += f" {c(f'@{agent_name}', BLUE)}"
     row1_parts.append(model_seg)
 
-    # Context bar
-    bar_w = 5 if ultra else (6 if narrow else (8 if medium else 10))
+    bar_w = 6 if compact else (8 if narrow else 10)
     filled_s, empty_s = build_progress_bar(used_pct, width=bar_w)
     if used_pct is None:
         ctx_color = DIM
@@ -340,35 +331,29 @@ def render(payload: dict[str, Any]) -> str:
     else:
         ctx_color = GREEN
 
-    ctx_prefix = "" if narrow else f"{c('ctx', DIM)} "
-    ctx_seg = f"{ctx_prefix}{c(filled_s, ctx_color)}{c(empty_s, DIM)}"
+    ctx_seg = f"{c('ctx', DIM)} {c(filled_s, ctx_color)}{c(empty_s, DIM)}"
     if used_pct is not None:
         ctx_seg += f" {c(f'{int(round(used_pct))}%', BOLD, ctx_color)}"
-        if ctx_size > 0 and not narrow:
+        if ctx_size > 0 and not compact:
             ctx_seg += f" {c(f'{fmt_tokens_clean(cur_ctx_tokens)}/{fmt_window_size(ctx_size)}', DIM)}"
     elif ctx_size > 0:
         ctx_seg += f" {c(fmt_window_size(ctx_size), DIM)}"
 
-    # Workspace + Git
     ws_seg = ""
-    if git_info and git_info.get("branch"):
-        if ultra:
-            ws_seg = c("⎇" + git_info["branch"], MAGENTA)
-        else:
-            ws_seg = (f"{c(folder, BOLD, CYAN)} " if folder else "") + c("⎇ " + git_info["branch"], MAGENTA)
-        if git_info.get("changed", 0) > 0:
-            ws_seg += f" {c('●' + str(git_info['changed']), YELLOW)}"
-        if not narrow:
+    if folder:
+        ws_seg = c(folder, BOLD, CYAN)
+        if git_info and git_info.get("branch"):
+            ws_seg += f" {c('⎇' + git_info['branch'], MAGENTA)}"
+            if git_info.get("changed", 0) > 0:
+                ws_seg += f" {c('●' + str(git_info['changed']), YELLOW)}"
             if git_info.get("ahead", 0) > 0:
                 ws_seg += f" {c('⇡' + str(git_info['ahead']), BLUE)}"
             if git_info.get("behind", 0) > 0:
                 ws_seg += f" {c('⇣' + str(git_info['behind']), BLUE)}"
-    elif folder and not ultra:
-        ws_seg = c(folder, BOLD, CYAN)
 
-    rl_seg = format_rate_limits(payload.get("rate_limits"), now, ultra=ultra, narrow=narrow)
+    rl_seg = format_rate_limits(payload.get("rate_limits"), now, compact=compact)
 
-    if ultra:
+    if compact:
         row1_parts.append(ctx_seg)
         if rl_seg:
             row1_parts.append(rl_seg)
@@ -381,18 +366,16 @@ def render(payload: dict[str, Any]) -> str:
         if rl_seg:
             row1_parts.append(rl_seg)
 
-    # Lines changed pill on wide desktop if non-zero
     added = int(cost_obj.get("total_lines_added") or 0)
     removed = int(cost_obj.get("total_lines_removed") or 0)
-    if not narrow and not medium and (added > 0 or removed > 0):
+    if not narrow and (added > 0 or removed > 0):
         row1_parts.append(f"{c(f'+{added}', GREEN)}{c('/', DIM)}{c(f'-{removed}', RED)}")
 
     row1 = join_fitting(row1_parts, sep, max_width=max(32, width - 1))
 
-    # ========================== ROW 2 (Speed & TTFT FIRST, in/out LAST) ==========================
+    # ========================== ROW 2 (Speed & TTFT first, no abbreviations) ==========================
     row2_parts: list[str] = []
 
-    # 1. Speed (tok/s + avg)
     last_tps = state.get("last_tps")
     avg_tps = get_avg_tps(state)
     if avg_tps is None and cur_api_ms >= 500 and total_out >= 30:
@@ -402,25 +385,21 @@ def render(payload: dict[str, Any]) -> str:
             if last_tps is None:
                 last_tps = round(derived, 1)
 
-    unit = "t/s" if ultra else "tok/s"
     if last_tps is not None:
-        spd_seg = f"{c(str(int(round(float(last_tps)))), BOLD, BLUE)} {c(unit, DIM)}"
-        if avg_tps is not None and not narrow:
+        spd_seg = f"{c(str(int(round(float(last_tps)))), BOLD, BLUE)} {c('tok/s', DIM)}"
+        if avg_tps is not None and not compact:
             spd_seg += f" {c(f'avg {avg_tps}', DIM)}"
         row2_parts.append(spd_seg)
     else:
-        row2_parts.append(f"{c('–', DIM)} {c(unit, DIM)}")
+        row2_parts.append(f"{c('–', DIM)} {c('tok/s', DIM)}")
 
-    # 2. TTFT
     ttft_ms = state.get("last_ttft_ms")
     if ttft_ms is not None:
         tcol = RED if ttft_ms >= 5000 else (YELLOW if ttft_ms >= 2000 else GREEN)
-        ttft_lbl = "" if ultra else f"{c('TTFT', DIM)} "
-        row2_parts.append(f"{ttft_lbl}{c(fmt_ms(ttft_ms), tcol)}")
+        row2_parts.append(f"{c('TTFT', DIM)} {c(fmt_ms(ttft_ms), tcol)}")
     else:
-        row2_parts.append(f"{c('TTFT', DIM)} {c('–', DIM)}" if not ultra else c("–ms", DIM))
+        row2_parts.append(f"{c('TTFT', DIM)} {c('–', DIM)}")
 
-    # 3. Cost
     native_usd = cost_obj.get("total_cost_usd")
     usd_val: float | None = None
     estimated = False
@@ -443,7 +422,6 @@ def render(payload: dict[str, Any]) -> str:
         estimated = True
     row2_parts.append(c(fmt_cost(usd_val, estimated=estimated), BOLD, YELLOW) if usd_val is not None else c("–", DIM))
 
-    # 4. Cache hit %
     cache_pct: int | None = None
     if sum_uncached + sum_cr + sum_cw > 0:
         cache_pct = int(round((sum_cr / (sum_uncached + sum_cr + sum_cw)) * 100.0))
@@ -456,14 +434,10 @@ def render(payload: dict[str, Any]) -> str:
 
     if cache_pct is not None:
         ccol = GREEN if cache_pct >= 70 else (YELLOW if cache_pct >= 40 else RED)
-        if ultra:
-            row2_parts.append(f"{c('c', DIM)}{c(f'{cache_pct}%', BOLD, ccol)}")
-        else:
-            row2_parts.append(f"{c('cache', DIM)} {c(f'{cache_pct}%', BOLD, ccol)}")
-    elif not ultra:
+        row2_parts.append(f"{c('cache', DIM)} {c(f'{cache_pct}%', BOLD, ccol)}")
+    else:
         row2_parts.append(f"{c('cache', DIM)} {c('–', DIM)}")
 
-    # 5. Tokens in / out — LAST, auto-hidden on narrow / medium / mobile screens
     if not hide_io:
         tok_seg = (
             f"{c('↑', CYAN)} {fmt_tokens_clean(total_in)} {c('in', DIM)}"

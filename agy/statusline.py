@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Antigravity CLI (agy) custom 2-row status line.
 
-Reads the JSON session snapshot from stdin, incrementally tracks session cache,
-cost, speed (tok/s & avg), TTFT, git status, quota, and active tasks, and prints
-a theme-adaptive (Light + Dark safe) & mobile-responsive 2-row ANSI status line.
+Clean, un-abbreviated 2-row status line with Light + Dark theme safety:
+  Desktop:
+    ✦ Gemini 4 Neon high   project ⎇main ●12   ctx ▰▰▱▱▱▱▱▱▱▱ 18% 192k/1M   ◷ 94% 3h
+    110 tok/s avg 124   TTFT 1.1s   $0.42   cache 94%   ↑ 192k in  ↓ 1.4k out
 
-Row 2 priority order (left -> right, drops lowest priority on narrow/mobile screens):
-  Speed (tok/s) -> TTFT -> Cost ($) -> Cache (%) -> Tokens (in / out)
+  Mobile / narrow (< 96 cols): drops `in / out` (and secondary details if tight),
+  keeping full readable labels without cryptic abbreviations.
 """
 
 from __future__ import annotations
@@ -27,7 +28,6 @@ if str(ROOT) not in sys.path:
 from core.common import (  # noqa: E402
     basename_clean,
     build_progress_bar,
-    compact_model_name,
     detect_terminal_width,
     estimate_cost_usd,
     fmt_cost,
@@ -194,10 +194,9 @@ def state_glyph(agent_state: str, confirm_pending: bool) -> tuple[str, str]:
 def render(payload: dict[str, Any]) -> str:
     now = time.time()
     width = detect_terminal_width(payload.get("terminal_width"), default=115)
-    ultra = width < 60
-    narrow = width < 82
-    medium = 82 <= width < 106
-    hide_io = narrow or medium or os.environ.get("CLI_STATUSLINE_HIDE_IO") == "1"
+    compact = width < 72
+    narrow = width < 96
+    hide_io = narrow or os.environ.get("CLI_STATUSLINE_HIDE_IO") == "1"
 
     conv_id = payload.get("conversation_id") or payload.get("session_id") or "default"
     safe_id = re.sub(r"[^A-Za-z0-9._-]", "_", str(conv_id))[:48]
@@ -231,51 +230,53 @@ def render(payload: dict[str, Any]) -> str:
     total_in = max(payload_total_in, sum_uncached + sum_cache_read)
     total_out = max(payload_total_out, sum_out_tr)
 
+    # Track model-generation active state (exclude tool_use so tool wait doesn't inflate TTFT)
     agent_state = str(payload.get("agent_state") or "idle")
-    is_active = agent_state in ("working", "tool_use", "reviewing")
-    update_speed_tracker(state, now=now, is_active=is_active, total_output_tokens=total_out)
+    is_model_active = agent_state in ("working", "reviewing")
+    is_busy = agent_state in ("working", "tool_use", "reviewing")
+    update_speed_tracker(state, now=now, is_active=is_model_active, total_output_tokens=total_out)
     save_json_state(state_key, state)
 
     model_obj = payload.get("model") or {}
     raw_model = model_obj.get("display_name") or model_obj.get("id") or "Antigravity"
     raw_effort = model_obj.get("effort")
     model_label, effort = pretty_model_name(raw_model, raw_effort)
-    shown_model = compact_model_name(model_label) if ultra else model_label
 
     ws = payload.get("workspace") or {}
     cwd = ws.get("current_dir") or payload.get("cwd") or ""
     folder = basename_clean(cwd)
     git_info = get_git_status(cwd, ttl_sec=3.0, use_disk_cache=True)
 
-    sep = c(" · ", DIM) if narrow else c(" │ ", DIM)
+    # Clean whitespace rhythm (no noisy middle dots or pipe spam)
+    sep = "  " if compact else "   "
 
-    # ========================== ROW 1 (Priority order) ==========================
+    # ========================== ROW 1 ==========================
     row1_parts: list[str] = []
 
     glyph, state_tag = state_glyph(agent_state, bool(payload.get("tool_confirmation_pending")))
-    model_seg = f"{glyph} {c(shown_model, BOLD, MAGENTA)}"
-    if effort and not ultra:
+    model_seg = f"{glyph} {c(model_label, BOLD, MAGENTA)}"
+    if effort:
         model_seg += f" {c(effort, DIM)}"
     if state_tag:
         model_seg += f" {state_tag}"
 
     cycle_mode = payload.get("cycle_mode")
-    if cycle_mode and not ultra:
+    if cycle_mode and not compact:
         mode_map = {
             "plan": c("PLAN", BOLD, BLUE),
             "auto": c("AUTO", BOLD, GREEN),
             "accept-edits": c("EDITS", BOLD, YELLOW),
         }
         model_seg += f" {mode_map.get(str(cycle_mode).lower(), c(str(cycle_mode).upper(), DIM))}"
-    if (payload.get("sandbox") or {}).get("enabled") and not ultra:
+    if (payload.get("sandbox") or {}).get("enabled") and not compact:
         model_seg += f" {c('🔒', YELLOW)}"
     vim_mode = (payload.get("vim") or {}).get("mode")
-    if vim_mode and not ultra:
+    if vim_mode and not compact:
         model_seg += f" {c(str(vim_mode), BOLD, CYAN)}"
     row1_parts.append(model_seg)
 
-    # Context bar (high priority -> keep ahead of folder/git on ultra-narrow mobile!)
-    bar_w = 5 if ultra else (6 if narrow else (8 if medium else 10))
+    # Context bar (full `ctx` label, clean 6-cell bar on phone, 10-cell on desktop)
+    bar_w = 6 if compact else (8 if narrow else 10)
     filled_s, empty_s = build_progress_bar(used_pct, width=bar_w)
     if used_pct is None:
         ctx_color = DIM
@@ -286,44 +287,39 @@ def render(payload: dict[str, Any]) -> str:
     else:
         ctx_color = GREEN
 
-    ctx_prefix = "" if narrow else f"{c('ctx', DIM)} "
-    ctx_seg = f"{ctx_prefix}{c(filled_s, ctx_color)}{c(empty_s, DIM)}"
+    ctx_seg = f"{c('ctx', DIM)} {c(filled_s, ctx_color)}{c(empty_s, DIM)}"
     if used_pct is not None:
         ctx_seg += f" {c(f'{int(round(used_pct))}%', BOLD, ctx_color)}"
-        if ctx_size > 0 and not narrow:
+        if ctx_size > 0 and not compact:
             ctx_seg += f" {c(f'{fmt_tokens_clean(cur_ctx_tokens)}/{fmt_window_size(ctx_size)}', DIM)}"
     elif ctx_size > 0:
         ctx_seg += f" {c(fmt_window_size(ctx_size), DIM)}"
 
-    # Workspace + Git segment
+    # Workspace + Git
     ws_seg = ""
-    if git_info and git_info.get("branch"):
-        if ultra:
-            ws_seg = c("⎇" + git_info["branch"], MAGENTA)
-        else:
-            ws_seg = (f"{c(folder, BOLD, CYAN)} " if folder else "") + c("⎇ " + git_info["branch"], MAGENTA)
-        if git_info.get("changed", 0) > 0:
-            ws_seg += f" {c('●' + str(git_info['changed']), YELLOW)}"
-        if not narrow:
+    if folder:
+        ws_seg = c(folder, BOLD, CYAN)
+        if git_info and git_info.get("branch"):
+            ws_seg += f" {c('⎇' + git_info['branch'], MAGENTA)}"
+            if git_info.get("changed", 0) > 0:
+                ws_seg += f" {c('●' + str(git_info['changed']), YELLOW)}"
             if git_info.get("ahead", 0) > 0:
                 ws_seg += f" {c('⇡' + str(git_info['ahead']), BLUE)}"
             if git_info.get("behind", 0) > 0:
                 ws_seg += f" {c('⇣' + str(git_info['behind']), BLUE)}"
-    elif folder and not ultra:
-        ws_seg = c(folder, BOLD, CYAN)
 
-    # On desktop/medium: Model │ Folder Git │ Context │ Quota │ Extras
-    # On ultra-narrow mobile: Model · Context · Quota · Git (so ctx & quota never get clipped!)
+    # Quota
     quota = pick_primary_quota(payload.get("quota"))
     q_seg = ""
     if quota is not None:
         q_pct, q_reset = quota
         q_color = RED if q_pct < 20 else (YELLOW if q_pct < 50 else GREEN)
-        q_seg = f"{c('◷', DIM)}{c(f'{int(round(q_pct))}%', BOLD, q_color)}" if ultra else f"{c('◷', DIM)} {c(f'{int(round(q_pct))}%', BOLD, q_color)}"
-        if q_reset and not narrow:
+        q_seg = f"{c('◷', DIM)} {c(f'{int(round(q_pct))}%', BOLD, q_color)}"
+        if q_reset and not compact:
             q_seg += f" {c(fmt_reset_countdown(q_reset), DIM)}"
 
-    if ultra:
+    # On mobile/compact: keep Model + ctx + quota first so ctx & quota never get pushed out
+    if compact:
         row1_parts.append(ctx_seg)
         if q_seg:
             row1_parts.append(q_seg)
@@ -346,7 +342,7 @@ def render(payload: dict[str, Any]) -> str:
         extras.append(c(f"◈{running_subs}", CYAN))
     if task_count > 0:
         extras.append(c(f"⚙{task_count}", YELLOW))
-    if artifact_count > 0 and not narrow:
+    if artifact_count > 0 and not compact:
         extras.append(c(f"❖{artifact_count}", BLUE))
     if pending_in > 0:
         extras.append(c(f"⇣q{pending_in}", MAGENTA))
@@ -355,31 +351,29 @@ def render(payload: dict[str, Any]) -> str:
 
     row1 = join_fitting(row1_parts, sep, max_width=max(32, width - 1))
 
-    # ========================== ROW 2 (Speed & TTFT FIRST!) ==========================
+    # ========================== ROW 2 (Speed & TTFT first, no abbreviations) ==========================
     row2_parts: list[str] = []
 
-    # 1. Speed (tok/s + avg) — FIRST
+    # 1. Speed (tok/s + avg on desktop)
     last_tps = state.get("last_tps")
     avg_tps = get_avg_tps(state)
-    unit = "t/s" if ultra else "tok/s"
     if last_tps is not None:
-        spd_seg = f"{c(str(int(round(float(last_tps)))), BOLD, BLUE)} {c(unit, DIM)}"
-        if avg_tps is not None and not narrow:
+        spd_seg = f"{c(str(int(round(float(last_tps)))), BOLD, BLUE)} {c('tok/s', DIM)}"
+        if avg_tps is not None and not compact:
             spd_seg += f" {c(f'avg {avg_tps}', DIM)}"
         row2_parts.append(spd_seg)
     else:
-        row2_parts.append(f"{c('–', DIM)} {c(unit, DIM)}")
+        row2_parts.append(f"{c('–', DIM)} {c('tok/s', DIM)}")
 
-    # 2. TTFT — SECOND
+    # 2. TTFT (always labeled `TTFT`, never bare `25s`)
     ttft_ms = state.get("last_ttft_ms")
     if ttft_ms is not None:
         tcol = RED if ttft_ms >= 5000 else (YELLOW if ttft_ms >= 2000 else GREEN)
-        ttft_lbl = "" if ultra else f"{c('TTFT', DIM)} "
-        row2_parts.append(f"{ttft_lbl}{c(fmt_ms(ttft_ms), tcol)}")
+        row2_parts.append(f"{c('TTFT', DIM)} {c(fmt_ms(ttft_ms), tcol)}")
     else:
-        row2_parts.append(f"{c('TTFT', DIM)} {c('–', DIM)}" if not ultra else c("–ms", DIM))
+        row2_parts.append(f"{c('TTFT', DIM)} {c('–', DIM)}")
 
-    # 3. Cost — THIRD
+    # 3. Cost
     cost_obj = payload.get("cost") or {}
     native_usd = cost_obj.get("total_usd")
     cost_est = bool(cost_obj.get("estimated", False))
@@ -403,7 +397,7 @@ def render(payload: dict[str, Any]) -> str:
     cost_str = fmt_cost(usd_val, estimated=cost_est)
     row2_parts.append(c(cost_str, BOLD, YELLOW) if usd_val is not None else c("–", DIM))
 
-    # 4. Cache hit rate — FOURTH
+    # 4. Cache hit rate (full `cache` label, never `c96%`)
     cache_pct: int | None = None
     if sum_uncached + sum_cache_read > 0:
         cache_pct = int(round((sum_cache_read / (sum_uncached + sum_cache_read)) * 100.0))
@@ -416,20 +410,17 @@ def render(payload: dict[str, Any]) -> str:
 
     if cache_pct is not None:
         ccol = GREEN if cache_pct >= 70 else (YELLOW if cache_pct >= 40 else RED)
-        if ultra:
-            row2_parts.append(f"{c('c', DIM)}{c(f'{cache_pct}%', BOLD, ccol)}")
-        else:
-            row2_parts.append(f"{c('cache', DIM)} {c(f'{cache_pct}%', BOLD, ccol)}")
-    elif not ultra:
+        row2_parts.append(f"{c('cache', DIM)} {c(f'{cache_pct}%', BOLD, ccol)}")
+    else:
         row2_parts.append(f"{c('cache', DIM)} {c('–', DIM)}")
 
-    # 5. Live turn timer while active (compact, high value when working)
-    if is_active and state.get("active_start_ts"):
+    # 5. Live turn timer while active (only on desktop/wide)
+    if is_busy and not compact and state.get("active_start_ts"):
         elapsed = max(0.0, now - float(state["active_start_ts"]))
         if elapsed >= 1.0:
-            row2_parts.append(c(f"⏱{fmt_duration_sec(elapsed)}", CYAN))
+            row2_parts.append(c(f"⏱ {fmt_duration_sec(elapsed)}", CYAN))
 
-    # 6. Tokens in / out — LAST, auto-dropped on narrow / medium / mobile screens
+    # 6. Tokens in / out — LAST, hidden on narrow / mobile screens
     if not hide_io:
         tok_seg = (
             f"{c('↑', CYAN)} {fmt_tokens_clean(total_in)} {c('in', DIM)}"

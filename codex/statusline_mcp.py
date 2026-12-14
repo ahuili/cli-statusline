@@ -280,9 +280,7 @@ def render(state_snapshot: dict[str, Any]) -> dict[str, Any]:
     folder = basename_clean(cwd)
     git_info = get_git_status(cwd, ttl_sec=4.0, use_disk_cache=False)
 
-    sep = txt("│", color="status-metadata")
-
-    # ========================== ROW 1 ==========================
+    # ========================== ROW 1 (Clean spacing, no noisy dividers) ==========================
     row1: list[dict[str, Any]] = []
 
     # Model + State glyph + Reasoning + Service tier
@@ -309,10 +307,9 @@ def render(state_snapshot: dict[str, Any]) -> dict[str, Any]:
 
     # Workspace + Git
     if folder:
-        row1.append(sep)
         ws_children: list[Any] = [txt(folder, color="status-path", weight="bold")]
         if git_info and git_info.get("branch"):
-            ws_children.append(txt(f" ⎇ {git_info['branch']}", color="status-branch"))
+            ws_children.append(txt(f" ⎇{git_info['branch']}", color="status-branch"))
             if git_info.get("changed", 0) > 0:
                 ws_children.append(txt(f" ●{git_info['changed']}", color="yellow"))
             if git_info.get("ahead", 0) > 0:
@@ -322,7 +319,6 @@ def render(state_snapshot: dict[str, Any]) -> dict[str, Any]:
         row1.append(txt(ws_children))
 
     # Context bar
-    row1.append(sep)
     filled_s, empty_s = build_progress_bar(ctx_pct, width=10)
     if ctx_pct is None:
         ctx_col = "status-metadata"
@@ -356,10 +352,9 @@ def render(state_snapshot: dict[str, Any]) -> dict[str, Any]:
     # Rate limits (5h / 7d) if account reports them
     rl_nodes = _format_rate_limits(account, now)
     if rl_nodes:
-        row1.append(sep)
         row1.extend(rl_nodes)
 
-    # ========================== ROW 2 (Speed & TTFT FIRST, in/out LAST) ==========================
+    # ========================== ROW 2 (Speed & TTFT first, clean spacing) ==========================
     row2: list[dict[str, Any]] = []
 
     # 1. Speed (tok/s + avg) — FIRST
@@ -377,7 +372,6 @@ def render(state_snapshot: dict[str, Any]) -> dict[str, Any]:
         row2.append(txt("– tok/s", color="status-metadata"))
 
     # 2. TTFT — SECOND
-    row2.append(sep)
     ttft_ms = tstate.get("last_ttft_ms")
     if ttft_ms is not None:
         ttft_col = "red" if ttft_ms >= 5000 else ("yellow" if ttft_ms >= 2000 else "green")
@@ -392,8 +386,7 @@ def render(state_snapshot: dict[str, Any]) -> dict[str, Any]:
     else:
         row2.append(txt("TTFT –", color="status-metadata"))
 
-    # 3. Cost (native USD if reported > 0; otherwise API list-price estimate from pricing.json) — THIRD
-    row2.append(sep)
+    # 3. Cost — THIRD
     native_usd = cost_obj.get("total_cost_usd")
     usd_val: float | None = None
     estimated = False
@@ -422,7 +415,6 @@ def render(state_snapshot: dict[str, Any]) -> dict[str, Any]:
         row2.append(txt("–", color="status-metadata"))
 
     # 4. Cache hit rate — FOURTH
-    row2.append(sep)
     if total_in > 0:
         cache_pct = int(round((cache_read / total_in) * 100.0))
         cache_col = "green" if cache_pct >= 70 else ("yellow" if cache_pct >= 40 else "red")
@@ -441,20 +433,19 @@ def render(state_snapshot: dict[str, Any]) -> dict[str, Any]:
     if is_active and tstate.get("active_start_ts"):
         elapsed = max(0.0, now - float(tstate["active_start_ts"]))
         if elapsed >= 1.0:
-            row2.append(sep)
             row2.append(txt(f"⏱ {fmt_duration_sec(elapsed)}", color="cyan"))
 
-    # 6. Tokens in / out — LAST (set CLI_STATUSLINE_HIDE_IO=1 to hide completely)
+    # 6. Tokens in / out — LAST (set CLI_STATUSLINE_HIDE_IO=1 to hide)
     if os.environ.get("CLI_STATUSLINE_HIDE_IO") != "1":
-        row2.append(sep)
         row2.append(
             txt(
                 [
-                    txt("↑", color="cyan"),
+                    txt("↑ ", color="cyan"),
                     txt(fmt_tokens_clean(total_in), color="primary"),
-                    txt(" ", color="status-metadata"),
-                    txt("↓", color="magenta"),
+                    txt(" in  ", color="status-metadata"),
+                    txt("↓ ", color="magenta"),
                     txt(fmt_tokens_clean(total_out), color="primary"),
+                    txt(" out", color="status-metadata"),
                 ]
             )
         )
@@ -463,8 +454,8 @@ def render(state_snapshot: dict[str, Any]) -> dict[str, Any]:
         "type": "col",
         "props": {"gap": 0},
         "children": [
-            {"type": "row", "props": {"gap": 1, "rowGap": 0, "wrap": "wrap"}, "children": row1},
-            {"type": "row", "props": {"gap": 1, "rowGap": 0, "wrap": "wrap"}, "children": row2},
+            {"type": "row", "props": {"gap": 3, "rowGap": 0, "wrap": "wrap"}, "children": row1},
+            {"type": "row", "props": {"gap": 3, "rowGap": 0, "wrap": "wrap"}, "children": row2},
         ],
     }
 

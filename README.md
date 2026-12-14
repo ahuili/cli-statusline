@@ -11,28 +11,28 @@ Designed for both **desktop** and **mobile/narrow terminals**, with **Light + Da
 ### Desktop (Wide)
 ```text
 # Antigravity CLI
-✦ Gemini 4 Neon high PLAN │ reach ⎇ next ●12 ⇡1 │ ctx ▰▰▱▱▱▱▱▱▱▱ 18% 192k/1M │ ◷ 94% 3h │ ⚙1 ❖2
-110 tok/s avg 124 │ TTFT 474ms │ $0.42 │ cache 94% │ ↑ 192k in  ↓ 1.4k out
+✦ Gemini 4 Neon high   reach ⎇next ●12 ⇡1   ctx ▰▰▱▱▱▱▱▱▱▱ 18% 192k/1M   ◷ 94% 3h   ⚙1 ❖2
+110 tok/s avg 124   TTFT 474ms   $0.42   cache 94%   ↑ 192k in  ↓ 1.4k out
 
 # Codex CLI
-✦ GPT-6.3 Astra high [fast] │ reach ⎇ next ●12 │ ctx ▰▰▱▱▱▱▱▱▱▱ 16% 44k/272k │ 5h 82% (2h29m) · 7d 68%
-251 tok/s avg 251 │ TTFT 478ms │ ~$1.04 │ cache 92% │ ↑1.2M ↓35k
+✦ GPT-6.3 Astra high [fast]   reach ⎇next ●12   ctx ▰▰▱▱▱▱▱▱▱▱ 16% 44k/272k   5h 82% (2h29m) · 7d 68%
+251 tok/s avg 251   TTFT 478ms   ~$1.04   cache 92%   ↑ 1.2M in  ↓ 35k out
 
 # Claude Code
-✦ Opus 5.5 high │ reach ⎇ next ●12 │ ctx ▰▰▱▱▱▱▱▱▱▱ 16% 165k/1M │ 5h 82% (2h29m) · 7d 68% │ +84/-12
-123 tok/s avg 123 │ TTFT 480ms │ $1.28 │ cache 98% │ ↑ 1.62M in  ↓ 14k out
+✦ Opus 5.5 high   reach ⎇next ●12   ctx ▰▰▱▱▱▱▱▱▱▱ 16% 165k/1M   5h 82% (2h29m)  7d 68%   +84/-12
+123 tok/s avg 123   TTFT 480ms   $1.28   cache 98%   ↑ 1.62M in  ↓ 14k out
 ```
 
-### Mobile / Narrow Split (48–68 cols)
-On narrow screens, `in / out` tokens drop automatically and **speed (`tok/s`), latency (`TTFT`), cost, and cache %** stay front and center without ugly wrapping or truncation:
+### Mobile / Narrow Split (< 96 cols)
+On narrow/mobile screens, `in / out` tokens are cleanly hidden while **full readable labels** (`Gemini 4 Neon high`, `ctx`, `tok/s`, `TTFT`, `cache`) stay intact with zero cryptic abbreviations:
 ```text
-# 68 cols (Mobile Landscape / Split Pane)
-✦ Gemini 4 Neon high PLAN · reach ⎇ next ●12 · ▰▱▱▱▱▱ 18% · ◷ 94%
-110 tok/s · TTFT 474ms · $0.42 · cache 94%
+# Antigravity CLI (48 cols — Mobile Portrait)
+✦ Gemini 4 Neon high  ctx ▰▱▱▱▱▱ 18%  ◷ 94%
+110 tok/s  TTFT 474ms  $0.42  cache 94%
 
-# 48 cols (Mobile Portrait)
-✦ G4 Neon · ▰▱▱▱▱ 18% · ◷94% · ⎇next ●12
-110 t/s · 474ms · $0.42 · c94%
+# Claude Code (48 cols — Mobile Portrait)
+✦ Opus 5.5 high  ctx ▰▱▱▱▱▱ 16%  5h 82%
+124 tok/s  TTFT 480ms  $1.28  cache 98%
 ```
 
 ---
