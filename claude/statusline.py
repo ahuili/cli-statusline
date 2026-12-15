@@ -373,8 +373,53 @@ def render(payload: dict[str, Any]) -> str:
 
     row1 = join_fitting(row1_parts, sep, max_width=max(32, width - 1))
 
-    # ========================== ROW 2 (Speed & TTFT first, no abbreviations) ==========================
+    # ========================== ROW 2 (in/out -> cache -> $ -> tok/s -> TTFT; mobile hides in/out) ==========================
     row2_parts: list[str] = []
+
+    if not hide_io:
+        tok_seg = (
+            f"{c('↑', CYAN)} {fmt_tokens_clean(total_in)} {c('in', DIM)}"
+            f"  {c('↓', MAGENTA)} {fmt_tokens_clean(total_out)} {c('out', DIM)}"
+        )
+        row2_parts.append(tok_seg)
+
+    cache_pct: int | None = None
+    if sum_uncached + sum_cr + sum_cw > 0:
+        cache_pct = int(round((sum_cr / (sum_uncached + sum_cr + sum_cw)) * 100.0))
+    else:
+        cur_cr = int(cur_u.get("cache_read_input_tokens") or 0)
+        cur_in = int(cur_u.get("input_tokens") or 0)
+        cur_cw = int(cur_u.get("cache_creation_input_tokens") or 0)
+        if cur_cr + cur_in + cur_cw > 0:
+            cache_pct = int(round((cur_cr / (cur_cr + cur_in + cur_cw)) * 100.0))
+
+    if cache_pct is not None:
+        ccol = GREEN if cache_pct >= 70 else (YELLOW if cache_pct >= 40 else RED)
+        row2_parts.append(f"{c('cache', DIM)} {c(f'{cache_pct}%', BOLD, ccol)}")
+    else:
+        row2_parts.append(f"{c('cache', DIM)} {c('–', DIM)}")
+
+    native_usd = cost_obj.get("total_cost_usd")
+    usd_val: float | None = None
+    estimated = False
+    if native_usd is not None:
+        try:
+            v = float(native_usd)
+            if v > 0:
+                usd_val = v
+        except (TypeError, ValueError):
+            pass
+    if usd_val is None and (total_in > 0 or total_out > 0):
+        uncached_for_cost = sum_uncached if (sum_uncached + sum_cr + sum_cw) > 0 else max(0, total_in - sum_cr - sum_cw)
+        usd_val = estimate_cost_usd(
+            raw_model_id or raw_model,
+            uncached_input=uncached_for_cost,
+            cache_read=sum_cr,
+            cache_write=sum_cw,
+            output=total_out,
+        )
+        estimated = True
+    row2_parts.append(c(fmt_cost(usd_val, estimated=estimated), BOLD, YELLOW) if usd_val is not None else c("–", DIM))
 
     last_tps = state.get("last_tps")
     avg_tps = get_avg_tps(state)
@@ -399,51 +444,6 @@ def render(payload: dict[str, Any]) -> str:
         row2_parts.append(f"{c('TTFT', DIM)} {c(fmt_ms(ttft_ms), tcol)}")
     else:
         row2_parts.append(f"{c('TTFT', DIM)} {c('–', DIM)}")
-
-    native_usd = cost_obj.get("total_cost_usd")
-    usd_val: float | None = None
-    estimated = False
-    if native_usd is not None:
-        try:
-            v = float(native_usd)
-            if v > 0:
-                usd_val = v
-        except (TypeError, ValueError):
-            pass
-    if usd_val is None and (total_in > 0 or total_out > 0):
-        uncached_for_cost = sum_uncached if (sum_uncached + sum_cr + sum_cw) > 0 else max(0, total_in - sum_cr - sum_cw)
-        usd_val = estimate_cost_usd(
-            raw_model_id or raw_model,
-            uncached_input=uncached_for_cost,
-            cache_read=sum_cr,
-            cache_write=sum_cw,
-            output=total_out,
-        )
-        estimated = True
-    row2_parts.append(c(fmt_cost(usd_val, estimated=estimated), BOLD, YELLOW) if usd_val is not None else c("–", DIM))
-
-    cache_pct: int | None = None
-    if sum_uncached + sum_cr + sum_cw > 0:
-        cache_pct = int(round((sum_cr / (sum_uncached + sum_cr + sum_cw)) * 100.0))
-    else:
-        cur_cr = int(cur_u.get("cache_read_input_tokens") or 0)
-        cur_in = int(cur_u.get("input_tokens") or 0)
-        cur_cw = int(cur_u.get("cache_creation_input_tokens") or 0)
-        if cur_cr + cur_in + cur_cw > 0:
-            cache_pct = int(round((cur_cr / (cur_cr + cur_in + cur_cw)) * 100.0))
-
-    if cache_pct is not None:
-        ccol = GREEN if cache_pct >= 70 else (YELLOW if cache_pct >= 40 else RED)
-        row2_parts.append(f"{c('cache', DIM)} {c(f'{cache_pct}%', BOLD, ccol)}")
-    else:
-        row2_parts.append(f"{c('cache', DIM)} {c('–', DIM)}")
-
-    if not hide_io:
-        tok_seg = (
-            f"{c('↑', CYAN)} {fmt_tokens_clean(total_in)} {c('in', DIM)}"
-            f"  {c('↓', MAGENTA)} {fmt_tokens_clean(total_out)} {c('out', DIM)}"
-        )
-        row2_parts.append(tok_seg)
 
     row2 = join_fitting(row2_parts, sep, max_width=max(32, width - 1))
     return f"{row1}\n{row2}"

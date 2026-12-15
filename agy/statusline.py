@@ -348,27 +348,33 @@ def render(payload: dict[str, Any]) -> str:
 
     row1 = join_fitting(row1_parts, sep, max_width=max(32, width - 1))
 
-    # ========================== ROW 2 (Speed & TTFT first, no abbreviations) ==========================
+    # ========================== ROW 2 (in/out -> cache -> $ -> tok/s -> TTFT; mobile hides in/out) ==========================
     row2_parts: list[str] = []
 
-    # 1. Speed (tok/s + avg on desktop) — sky-blue/cyan for crisp contrast against purple model name
-    last_tps = state.get("last_tps")
-    avg_tps = get_avg_tps(state)
-    if last_tps is not None:
-        spd_seg = f"{c(str(int(round(float(last_tps)))), BOLD, CYAN)} {c('tok/s', DIM)}"
-        if avg_tps is not None and not compact:
-            spd_seg += f" {c(f'avg {avg_tps}', DIM)}"
-        row2_parts.append(spd_seg)
-    else:
-        row2_parts.append(f"{c('–', DIM)} {c('tok/s', DIM)}")
+    # 1. Tokens in / out — shown on wide desktop (aligns `↑` neatly under `✦`), hidden on mobile/narrow
+    if not hide_io:
+        tok_seg = (
+            f"{c('↑', CYAN)} {fmt_tokens_clean(total_in)} {c('in', DIM)}"
+            f"  {c('↓', MAGENTA)} {fmt_tokens_clean(total_out)} {c('out', DIM)}"
+        )
+        row2_parts.append(tok_seg)
 
-    # 2. TTFT (always labeled `TTFT`, never bare `25s`)
-    ttft_ms = state.get("last_ttft_ms")
-    if ttft_ms is not None:
-        tcol = RED if ttft_ms >= 5000 else (YELLOW if ttft_ms >= 2000 else GREEN)
-        row2_parts.append(f"{c('TTFT', DIM)} {c(fmt_ms(ttft_ms), tcol)}")
+    # 2. Cache hit rate
+    cache_pct: int | None = None
+    if sum_uncached + sum_cache_read > 0:
+        cache_pct = int(round((sum_cache_read / (sum_uncached + sum_cache_read)) * 100.0))
     else:
-        row2_parts.append(f"{c('TTFT', DIM)} {c('–', DIM)}")
+        cur_cr = int(cur_u.get("cache_read_input_tokens") or 0)
+        cur_in = int(cur_u.get("input_tokens") or 0)
+        cur_cw = int(cur_u.get("cache_creation_input_tokens") or 0)
+        if cur_cr + cur_in + cur_cw > 0:
+            cache_pct = int(round((cur_cr / (cur_cr + cur_in + cur_cw)) * 100.0))
+
+    if cache_pct is not None:
+        ccol = GREEN if cache_pct >= 70 else (YELLOW if cache_pct >= 40 else RED)
+        row2_parts.append(f"{c('cache', DIM)} {c(f'{cache_pct}%', BOLD, ccol)}")
+    else:
+        row2_parts.append(f"{c('cache', DIM)} {c('–', DIM)}")
 
     # 3. Cost
     cost_obj = payload.get("cost") or {}
@@ -394,36 +400,30 @@ def render(payload: dict[str, Any]) -> str:
     cost_str = fmt_cost(usd_val, estimated=cost_est)
     row2_parts.append(c(cost_str, BOLD, YELLOW) if usd_val is not None else c("–", DIM))
 
-    # 4. Cache hit rate (full `cache` label, never `c96%`)
-    cache_pct: int | None = None
-    if sum_uncached + sum_cache_read > 0:
-        cache_pct = int(round((sum_cache_read / (sum_uncached + sum_cache_read)) * 100.0))
+    # 4. Speed (tok/s + avg on desktop)
+    last_tps = state.get("last_tps")
+    avg_tps = get_avg_tps(state)
+    if last_tps is not None:
+        spd_seg = f"{c(str(int(round(float(last_tps)))), BOLD, CYAN)} {c('tok/s', DIM)}"
+        if avg_tps is not None and not compact:
+            spd_seg += f" {c(f'avg {avg_tps}', DIM)}"
+        row2_parts.append(spd_seg)
     else:
-        cur_cr = int(cur_u.get("cache_read_input_tokens") or 0)
-        cur_in = int(cur_u.get("input_tokens") or 0)
-        cur_cw = int(cur_u.get("cache_creation_input_tokens") or 0)
-        if cur_cr + cur_in + cur_cw > 0:
-            cache_pct = int(round((cur_cr / (cur_cr + cur_in + cur_cw)) * 100.0))
+        row2_parts.append(f"{c('–', DIM)} {c('tok/s', DIM)}")
 
-    if cache_pct is not None:
-        ccol = GREEN if cache_pct >= 70 else (YELLOW if cache_pct >= 40 else RED)
-        row2_parts.append(f"{c('cache', DIM)} {c(f'{cache_pct}%', BOLD, ccol)}")
+    # 5. TTFT
+    ttft_ms = state.get("last_ttft_ms")
+    if ttft_ms is not None:
+        tcol = RED if ttft_ms >= 5000 else (YELLOW if ttft_ms >= 2000 else GREEN)
+        row2_parts.append(f"{c('TTFT', DIM)} {c(fmt_ms(ttft_ms), tcol)}")
     else:
-        row2_parts.append(f"{c('cache', DIM)} {c('–', DIM)}")
+        row2_parts.append(f"{c('TTFT', DIM)} {c('–', DIM)}")
 
-    # 5. Live turn timer while active (only on desktop/wide)
+    # 6. Live turn timer while active (only on desktop/wide)
     if is_busy and not compact and state.get("active_start_ts"):
         elapsed = max(0.0, now - float(state["active_start_ts"]))
         if elapsed >= 1.0:
             row2_parts.append(c(f"⏱ {fmt_duration_sec(elapsed)}", CYAN))
-
-    # 6. Tokens in / out — LAST, hidden on narrow / mobile screens
-    if not hide_io:
-        tok_seg = (
-            f"{c('↑', CYAN)} {fmt_tokens_clean(total_in)} {c('in', DIM)}"
-            f"  {c('↓', MAGENTA)} {fmt_tokens_clean(total_out)} {c('out', DIM)}"
-        )
-        row2_parts.append(tok_seg)
 
     row2 = join_fitting(row2_parts, sep, max_width=max(32, width - 1))
     return f"{row1}\n{row2}"

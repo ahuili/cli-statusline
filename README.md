@@ -11,35 +11,35 @@ Designed for both **desktop** and **mobile/narrow terminals**, with **Light + Da
 ### Desktop (Wide)
 ```text
 # Antigravity CLI
-✦ Gemini 4 Neon high   reach ⎇next ●12 ⇡1   ctx ▰▰▱▱▱▱▱▱▱▱ 18% 192k/1M   ◷ 94% 3h   ⚙1 ❖2
-110 tok/s avg 124   TTFT 474ms   $0.42   cache 94%   ↑ 192k in  ↓ 1.4k out
+✦ Gemini 4 Neon high   reach ⎇next ●12 ⇡1   ctx ▰▰▱▱▱▱▱▱▱▱ 18% 192k/1M   ◷ 94% 3h
+↑ 192k in  ↓ 1.4k out   cache 94%   $0.42   110 tok/s avg 124   TTFT 474ms
 
 # Codex CLI
 ✦ GPT-6.3 Astra high [fast]   reach ⎇next ●12   ctx ▰▰▱▱▱▱▱▱▱▱ 16% 44k/272k   5h 82% (2h29m) · 7d 68%
-251 tok/s avg 251   TTFT 478ms   ~$1.04   cache 92%   ↑ 1.2M in  ↓ 35k out
+↑ 1.2M in  ↓ 35k out   cache 92%   ~$1.04   251 tok/s avg 251   TTFT 478ms
 
 # Claude Code
 ✦ Opus 5.5 high   reach ⎇next ●12   ctx ▰▰▱▱▱▱▱▱▱▱ 16% 165k/1M   5h 82% (2h29m)  7d 68%   +84/-12
-123 tok/s avg 123   TTFT 480ms   $1.28   cache 98%   ↑ 1.62M in  ↓ 14k out
+↑ 1.62M in  ↓ 14k out   cache 98%   $1.28   123 tok/s avg 123   TTFT 480ms
 ```
 
 ### Mobile / Narrow Split (< 96 cols)
-On narrow/mobile screens, `in / out` tokens are cleanly hidden while **full readable labels** (`Gemini 4 Neon high`, `ctx`, `tok/s`, `TTFT`, `cache`) stay intact with zero cryptic abbreviations:
+On narrow/mobile screens, `in / out` tokens are automatically hidden so `cache`, `$cost`, `tok/s`, and `TTFT` all stay cleanly visible on a single line with zero abbreviations:
 ```text
 # Antigravity CLI (48 cols — Mobile Portrait)
 ✦ Gemini 4 Neon high  ctx ▰▱▱▱▱▱ 18%  ◷ 94%
-110 tok/s  TTFT 474ms  $0.42  cache 94%
+cache 94%  $0.42  110 tok/s  TTFT 474ms
 
 # Claude Code (48 cols — Mobile Portrait)
 ✦ Opus 5.5 high  ctx ▰▱▱▱▱▱ 16%  5h 82%
-124 tok/s  TTFT 480ms  $1.28  cache 98%
+cache 98%  $1.28  124 tok/s  TTFT 480ms
 ```
 
 ---
 
 ## Highlights
 
-- **Speed & Latency First**: Row 2 orders `tok/s` → `TTFT` → `$cost` → `cache %` → `in/out` so the highest-signal live metrics are always visible first; `in/out` is automatically dropped on narrow/mobile screens (or set `CLI_STATUSLINE_HIDE_IO=1` to hide it everywhere).
+- **Natural Rhythm & Mobile-Friendly**: Desktop shows `↑ in ↓ out → cache % → $cost → tok/s → TTFT` (aligned neatly with Row 1); narrow/mobile screens (`< 96` cols) automatically hide `in / out` so `cache %`, `$cost`, `tok/s`, and `TTFT` fit cleanly without abbreviations (or set `CLI_STATUSLINE_HIDE_IO=1` to hide `in / out` everywhere).
 - **Light & Dark Theme Safe**: Uses terminal ANSI 16 semantic colors (for `agy` & `claude`) and Codex's native theme color tokens (`status-model`, `status-path`, `status-branch`, `status-metadata`) — always crisp whether your terminal is light by day or dark by night.
 - **API-Equivalent Cost + Editable Pricing**: Prefers native cost reported by the CLI; for subscription / local gateway sessions without reported cost, estimates API-equivalent spend from [`pricing.json`](./pricing.json) (prefixed with `~$`). Local MLX/Ollama models default to `$0.00`.
 - **Quota & Rate-Limit Countdowns**: Shows remaining quota + reset countdown (`◷ 94% 3h` in Antigravity; `5h / 7d` windows in Codex & Claude Code).

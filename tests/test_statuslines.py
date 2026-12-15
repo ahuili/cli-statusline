@@ -132,8 +132,8 @@ def test_agy_statusline() -> None:
         assert len(lines1) == 2
         row2_plain = ANSI_RE.sub("", lines1[1])
         print("Wide (125):\n" + p1.stdout.rstrip())
-        # Verify Speed -> TTFT -> Cost -> Cache -> In/Out ordering
-        assert row2_plain.index("tok/s") < row2_plain.index("TTFT") < row2_plain.index("$0.42") < row2_plain.index("cache") < row2_plain.index("↑")
+        # Verify desktop order: in/out -> cache -> cost -> tok/s -> TTFT
+        assert row2_plain.index("↑") < row2_plain.index("cache") < row2_plain.index("$0.42") < row2_plain.index("tok/s") < row2_plain.index("TTFT")
 
         # Live token delta -> measure TTFT & tok/s
         time.sleep(0.35)
@@ -161,7 +161,8 @@ def test_agy_statusline() -> None:
         r1_mob = ANSI_RE.sub("", lines3[0])
         r2_mob = ANSI_RE.sub("", lines3[1])
         assert "Gemini 4 Neon high" in r1_mob and "ctx" in r1_mob
-        assert "tok/s" in r2_mob and "TTFT" in r2_mob and "$0.42" in r2_mob and "cache 94%" in r2_mob and "↑" not in r2_mob
+        assert "cache 94%" in r2_mob and "$0.42" in r2_mob and "tok/s" in r2_mob and "TTFT" in r2_mob and "↑" not in r2_mob
+        assert r2_mob.index("cache") < r2_mob.index("$0.42") < r2_mob.index("tok/s") < r2_mob.index("TTFT")
     finally:
         os.unlink(transcript_path)
 
@@ -231,7 +232,7 @@ def test_claude_statusline() -> None:
         assert "$1.35" in plain1
         assert "120 tok/s" in plain1
         row2 = ANSI_RE.sub("", lines1[1])
-        assert row2.index("tok/s") < row2.index("TTFT") < row2.index("$1.35") < row2.index("cache") < row2.index("↑")
+        assert row2.index("↑") < row2.index("cache") < row2.index("$1.35") < row2.index("tok/s") < row2.index("TTFT")
 
         # Mobile Portrait (48 cols)
         payload["terminal_width"] = 48
@@ -327,8 +328,8 @@ def test_codex_mcp_statusline() -> None:
         print(f"Validated UI tree: {nodes} nodes, {len(raw_tree)} bytes JSON")
         print("Flattened preview:\n" + flat)
         row2 = flat.splitlines()[1]
-        # Verify Speed -> TTFT -> Cost -> Cache -> In/Out ordering
-        assert row2.index("tok/s") < row2.index("TTFT") < row2.index("~$") < row2.index("cache") < row2.index("↑")
+        # Verify desktop order: in/out -> cache -> cost -> tok/s -> TTFT
+        assert row2.index("↑") < row2.index("cache") < row2.index("~$") < row2.index("tok/s") < row2.index("TTFT")
     finally:
         proc.terminate()
         proc.wait(timeout=3)

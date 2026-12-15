@@ -354,39 +354,40 @@ def render(state_snapshot: dict[str, Any]) -> dict[str, Any]:
     if rl_nodes:
         row1.extend(rl_nodes)
 
-    # ========================== ROW 2 (Speed & TTFT first, clean spacing) ==========================
+    # ========================== ROW 2 (in/out -> cache -> $ -> tok/s -> TTFT) ==========================
     row2: list[dict[str, Any]] = []
 
-    # 1. Speed (tok/s + avg) — FIRST
-    last_tps = tstate.get("last_tps")
-    avg_tps = get_avg_tps(tstate)
-    if last_tps is not None:
-        spd_children: list[Any] = [
-            txt(str(int(round(float(last_tps)))), color="cyan", weight="bold"),
-            txt(" tok/s", color="status-metadata"),
-        ]
-        if avg_tps is not None:
-            spd_children.append(txt(f" avg {avg_tps}", color="status-metadata"))
-        row2.append(txt(spd_children))
-    else:
-        row2.append(txt("– tok/s", color="status-metadata"))
-
-    # 2. TTFT — SECOND
-    ttft_ms = tstate.get("last_ttft_ms")
-    if ttft_ms is not None:
-        ttft_col = "red" if ttft_ms >= 5000 else ("yellow" if ttft_ms >= 2000 else "green")
+    # 1. Tokens in / out (set CLI_STATUSLINE_HIDE_IO=1 to hide)
+    if os.environ.get("CLI_STATUSLINE_HIDE_IO") != "1":
         row2.append(
             txt(
                 [
-                    txt("TTFT ", color="status-metadata"),
-                    txt(fmt_ms(ttft_ms), color=ttft_col),
+                    txt("↑ ", color="cyan"),
+                    txt(fmt_tokens_clean(total_in), color="primary"),
+                    txt(" in  ", color="status-metadata"),
+                    txt("↓ ", color="magenta"),
+                    txt(fmt_tokens_clean(total_out), color="primary"),
+                    txt(" out", color="status-metadata"),
+                ]
+            )
+        )
+
+    # 2. Cache hit rate
+    if total_in > 0:
+        cache_pct = int(round((cache_read / total_in) * 100.0))
+        cache_col = "green" if cache_pct >= 70 else ("yellow" if cache_pct >= 40 else "red")
+        row2.append(
+            txt(
+                [
+                    txt("cache ", color="status-metadata"),
+                    txt(f"{cache_pct}%", color=cache_col, weight="bold"),
                 ]
             )
         )
     else:
-        row2.append(txt("TTFT –", color="status-metadata"))
+        row2.append(txt("cache –", color="status-metadata"))
 
-    # 3. Cost — THIRD
+    # 3. Cost
     native_usd = cost_obj.get("total_cost_usd")
     usd_val: float | None = None
     estimated = False
@@ -414,41 +415,40 @@ def render(state_snapshot: dict[str, Any]) -> dict[str, Any]:
     else:
         row2.append(txt("–", color="status-metadata"))
 
-    # 4. Cache hit rate — FOURTH
-    if total_in > 0:
-        cache_pct = int(round((cache_read / total_in) * 100.0))
-        cache_col = "green" if cache_pct >= 70 else ("yellow" if cache_pct >= 40 else "red")
+    # 4. Speed (tok/s + avg)
+    last_tps = tstate.get("last_tps")
+    avg_tps = get_avg_tps(tstate)
+    if last_tps is not None:
+        spd_children: list[Any] = [
+            txt(str(int(round(float(last_tps)))), color="cyan", weight="bold"),
+            txt(" tok/s", color="status-metadata"),
+        ]
+        if avg_tps is not None:
+            spd_children.append(txt(f" avg {avg_tps}", color="status-metadata"))
+        row2.append(txt(spd_children))
+    else:
+        row2.append(txt("– tok/s", color="status-metadata"))
+
+    # 5. TTFT
+    ttft_ms = tstate.get("last_ttft_ms")
+    if ttft_ms is not None:
+        ttft_col = "red" if ttft_ms >= 5000 else ("yellow" if ttft_ms >= 2000 else "green")
         row2.append(
             txt(
                 [
-                    txt("cache ", color="status-metadata"),
-                    txt(f"{cache_pct}%", color=cache_col, weight="bold"),
+                    txt("TTFT ", color="status-metadata"),
+                    txt(fmt_ms(ttft_ms), color=ttft_col),
                 ]
             )
         )
     else:
-        row2.append(txt("cache –", color="status-metadata"))
+        row2.append(txt("TTFT –", color="status-metadata"))
 
-    # 5. Live active turn timer
+    # 6. Live active turn timer
     if is_active and tstate.get("active_start_ts"):
         elapsed = max(0.0, now - float(tstate["active_start_ts"]))
         if elapsed >= 1.0:
             row2.append(txt(f"⏱ {fmt_duration_sec(elapsed)}", color="cyan"))
-
-    # 6. Tokens in / out — LAST (set CLI_STATUSLINE_HIDE_IO=1 to hide)
-    if os.environ.get("CLI_STATUSLINE_HIDE_IO") != "1":
-        row2.append(
-            txt(
-                [
-                    txt("↑ ", color="cyan"),
-                    txt(fmt_tokens_clean(total_in), color="primary"),
-                    txt(" in  ", color="status-metadata"),
-                    txt("↓ ", color="magenta"),
-                    txt(fmt_tokens_clean(total_out), color="primary"),
-                    txt(" out", color="status-metadata"),
-                ]
-            )
-        )
 
     return {
         "type": "col",
